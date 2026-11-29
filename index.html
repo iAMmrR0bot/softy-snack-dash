@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Softy: Snack Dash</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    background: #f7ead9;
+    color: #3d2b1f;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 16px 10px 28px;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #241a12; color: #f3e3cb; }
+    .card { background: #32241a !important; border-color: #5a4230 !important; }
+    #bubble { background: #3a2a1c !important; color: #ffe9c4 !important; }
+  }
+  h1 { font-size: clamp(22px, 5vw, 34px); letter-spacing: .5px; }
+  h1 .sub { display: block; font-size: .45em; font-weight: 600; opacity: .75; letter-spacing: 2px; text-transform: uppercase; margin-top: 2px; }
+  .card {
+    background: #fffaf1; border: 2px dashed #c9a876; border-radius: 16px;
+    padding: 12px; margin-top: 12px; box-shadow: 0 6px 24px rgba(90,60,20,.15);
+    width: min(520px, 96vw);
+  }
+  #hud {
+    display: flex; justify-content: space-between; align-items: center;
+    font-weight: 700; font-size: 15px; padding: 2px 4px 8px;
+  }
+  #hearts { letter-spacing: 2px; }
+  canvas {
+    display: block; width: 100%; height: auto; border-radius: 12px;
+    background: linear-gradient(#ffeec9, #ffd9a0);
+    touch-action: none; cursor: pointer;
+  }
+  #bubble {
+    margin-top: 10px; background: #fff3d6; border-radius: 12px;
+    padding: 10px 14px; font-size: 15px; min-height: 44px;
+    display: flex; align-items: center; font-style: italic;
+  }
+  #bubble b { font-style: normal; margin-right: 6px; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  button {
+    flex: 1; font: inherit; font-weight: 700; padding: 11px 8px;
+    border-radius: 10px; border: 2px solid #a97c50; cursor: pointer;
+    background: #ffb84d; color: #4a2c10;
+  }
+  button:active { transform: translateY(1px); }
+  button.secondary { background: transparent; color: inherit; }
+  .hint { margin-top: 10px; font-size: 13px; opacity: .75; text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h1>Softy: Snack Dash <span class="sub">a tiny game about a bear and his snacks</span></h1>
+
+  <div class="card">
+    <div id="hud">
+      <span>Score: <span id="score">0</span></span>
+      <span id="hearts">❤️❤️❤️</span>
+      <span>Best: <span id="best">0</span></span>
+    </div>
+    <canvas id="game" width="480" height="560"></canvas>
+    <div id="bubble"><span><b>Softy:</b><span id="bubbleText">Those snacks are MINE. All of them. Move me, Big Man.</span></span></div>
+    <div class="row">
+      <button id="startBtn">▶ Start</button>
+      <button id="pauseBtn" class="secondary">⏸ Pause</button>
+    </div>
+    <p class="hint">Move: ← → arrow keys, A / D, mouse, or drag on touch.<br>
+    Catch snacks for points. Dodge the spiders — Softy is VERY brave except about spiders.</p>
+  </div>
+
+<script>
+"use strict";
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = document.getElementById("score");
+const bestEl = document.getElementById("best");
+const heartsEl = document.getElementById("hearts");
+const bubbleText = document.getElementById("bubbleText");
+
+const LINES = {
+  start:  ["Those snacks are MINE. All of them. Move me, Big Man.", "I was BORN ready. I am a professional.", "Watch and learn. Mostly watch."],
+  snack:  ["MINE.", "Yes. Correct. Continue.", "I planned that. All of it.", "Another one for the champion.", "This is why I am the best bear."],
+  honey:  ["HONEY. THE GOOD STUFF. I am rich now.", "Honey?! For ME? Obviously."],
+  spider: ["A SPIDER. BIG MAN. BIG MAN. GET IT.", "I am too important to die like this!", "THAT WAS A TACTICAL RETREAT.", "It had EIGHT legs. EIGHT. Unfair."],
+  hurt:   ["I am fine. I am NOT fine. I am fine.", "My life flashed. It was all snacks.", "Tell Chocolate... he still can't dance."],
+  over:   ["Game over. I demand a recount.", "I was distracted by being amazing.", "We never speak of this score."],
+  win100: ["100 points. Put it on my trophy shelf.", "Triple digits. As expected of me."]
+};
+
+function say(kind) {
+  const pool = LINES[kind];
+  bubbleText.textContent = pool[Math.floor(Math.random() * pool.length)];
+}
+
+// ---------- Softy (drawn, no images) ----------
+const softy = { x: W / 2, y: H - 78, w: 74, h: 84, targetX: W / 2, shake: 0, blink: 0 };
+
+function drawSofty(x, y, shake) {
+  const s = shake ? (Math.random() - 0.5) * 7 : 0;
+  ctx.save();
+  ctx.translate(x + s, y);
+  // ears
+  ctx.fillStyle = "#b9824e";
+  for (const dx of [-24, 24]) {
+    ctx.beginPath(); ctx.arc(dx, -34, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#e8c39a";
+    ctx.beginPath(); ctx.arc(dx, -34, 6.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#b9824e";
+  }
+  // body (shirt)
+  ctx.fillStyle = "#fdfdf8";
+  ctx.beginPath(); ctx.ellipse(0, 22, 30, 30, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#d8cfc0"; ctx.lineWidth = 1.5; ctx.stroke();
+  // head
+  ctx.fillStyle = "#c98f57";
+  ctx.beginPath(); ctx.ellipse(0, -14, 30, 27, 0, 0, Math.PI * 2); ctx.fill();
+  // muzzle
+  ctx.fillStyle = "#f0d7b4";
+  ctx.beginPath(); ctx.ellipse(0, -4, 15, 11, 0, 0, Math.PI * 2); ctx.fill();
+  // nose + mouth
+  ctx.fillStyle = "#4a2e20";
+  ctx.beginPath(); ctx.ellipse(0, -9, 5.5, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#4a2e20"; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(0, -5); ctx.quadraticCurveTo(0, -1, -5, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -5); ctx.quadraticCurveTo(0, -1, 5, 0); ctx.stroke();
+  // eyes (blink every few seconds)
+  const blink = (performance.now() % 3400) < 120;
+  ctx.fillStyle = "#241610";
+  for (const dx of [-11, 11]) {
+    if (blink) { ctx.fillRect(dx - 4, -19, 8, 1.8); }
+    else { ctx.beginPath(); ctx.ellipse(dx, -18, 3.4, 4.4, 0, 0, Math.PI * 2); ctx.fill(); }
+  }
+  // neckerchief
+  ctx.fillStyle = "#c62f2f";
+  ctx.beginPath(); ctx.moveTo(-13, 8); ctx.lineTo(13, 8); ctx.lineTo(0, 22); ctx.closePath(); ctx.fill();
+  // shirt text
+  ctx.fillStyle = "#22242a";
+  ctx.font = "bold 11px 'Avenir Next', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("ZADDY", 0, 40);
+  // arms
+  ctx.strokeStyle = "#c98f57"; ctx.lineWidth = 9; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(-28, 14); ctx.lineTo(-38, 30); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(28, 14); ctx.lineTo(38, 30); ctx.stroke();
+  // feet
+  ctx.fillStyle = "#c98f57";
+  ctx.beginPath(); ctx.ellipse(-16, 54, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(16, 54, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- Falling things ----------
+const SNACKS = [
+  { kind: "cookie",      pts: 10, weight: 46, color: "#b5722f", draw: drawCookie },
+  { kind: "marshmallow", pts: 15, weight: 26, color: "#ffffff", draw: drawMarshmallow },
+  { kind: "berries",     pts: 20, weight: 18, color: "#5b3ea8", draw: drawBerries },
+  { kind: "honey",       pts: 30, weight: 10, color: "#f2a81d", draw: drawHoney }
+];
+function pickSnack() {
+  const total = SNACKS.reduce((a, s) => a + s.weight, 0);
+  let r = Math.random() * total;
+  for (const s of SNACKS) { if ((r -= s.weight) <= 0) return s; }
+  return SNACKS[0];
+}
+function drawCookie(x, y) {
+  ctx.fillStyle = "#c07f3a"; ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#5a3413";
+  for (const [dx, dy] of [[-5, -4], [4, -6], [0, 3], [6, 5], [-7, 6]]) { ctx.beginPath(); ctx.arc(x + dx, y + dy, 2.2, 0, Math.PI * 2); ctx.fill(); }
+}
+function drawMarshmallow(x, y) {
+  ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#d9d2c4"; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(x - 11, y - 10, 22, 20, 7); ctx.fill(); ctx.stroke();
+}
+function drawBerries(x, y) {
+  ctx.fillStyle = "#5b3ea8";
+  for (const [dx, dy] of [[-6, 2], [6, 2], [0, -6]]) { ctx.beginPath(); ctx.arc(x + dx, y + dy, 6.5, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = "#7d5fd0"; ctx.beginPath(); ctx.arc(x - 2, y - 8, 2, 0, Math.PI * 2); ctx.fill();
+}
+function drawHoney(x, y) {
+  ctx.fillStyle = "#a96a1c"; ctx.fillRect(x - 9, y - 14, 18, 5);
+  ctx.fillStyle = "#f2a81d"; ctx.beginPath(); ctx.roundRect(x - 11, y - 9, 22, 20, 5); ctx.fill();
+  ctx.fillStyle = "#ffe1a1"; ctx.fillRect(x - 6, y - 4, 12, 7);
+}
+function drawSpider(x, y, t) {
+  const wig = Math.sin(t / 90 + x) * 3;
+  ctx.strokeStyle = "#26222a"; ctx.lineWidth = 2.4; ctx.lineCap = "round";
+  for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const a = (i / 3 - 0.5) * 1.5;
+    ctx.beginPath(); ctx.moveTo(x + side * 5, y);
+    ctx.lineTo(x + side * (14 + Math.abs(a) * 5) + wig * side, y - 8 + i * 6); ctx.stroke();
+  }
+  ctx.fillStyle = "#322d38"; ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#ff5252";
+  ctx.beginPath(); ctx.arc(x - 3.5, y - 2, 1.7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 3.5, y - 2, 1.7, 0, Math.PI * 2); ctx.fill();
+}
+
+// ---------- Game state ----------
+let items = [], score = 0, best = 0, hearts = 3;
+let running = false, paused = false, over = false;
+let spawnTimer = 0, elapsed = 0, lastTs = 0, saidWin100 = false;
+
+function reset() {
+  items = []; score = 0; hearts = 3; elapsed = 0; spawnTimer = 0; saidWin100 = false; over = false;
+  scoreEl.textContent = "0"; heartsEl.textContent = "❤️❤️❤️";
+}
+function spawn() {
+  const isSpider = Math.random() < Math.min(0.16 + elapsed / 9000, 0.3);
+  if (isSpider) {
+    items.push({ type: "spider", x: 24 + Math.random() * (W - 48), y: -18, vy: 130 + Math.random() * 90 + elapsed * 1.6, draw: drawSpider });
+  } else {
+    const s = pickSnack();
+    items.push({ type: s.kind, pts: s.pts, x: 24 + Math.random() * (W - 48), y: -18, vy: 105 + Math.random() * 80 + elapsed * 1.4, draw: s.draw });
+  }
+}
+function endGame() {
+  running = false; over = true;
+  best = Math.max(best, score); bestEl.textContent = best;
+  say("over");
+  document.getElementById("startBtn").textContent = "↻ Play again";
+}
+function loop(ts) {
+  if (!running) return;
+  const dt = Math.min((ts - lastTs) / 1000, 0.05); lastTs = ts;
+  if (!paused) {
+    elapsed += dt;
+    // move softy toward target
+    softy.x += (softy.targetX - softy.x) * Math.min(1, dt * 14);
+    softy.x = Math.max(40, Math.min(W - 40, softy.x));
+    if (softy.shake > 0) softy.shake -= dt;
+    // spawn
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) { spawn(); spawnTimer = Math.max(0.34, 0.85 - elapsed * 0.008); }
+    // update items
+    for (const it of items) it.y += it.vy * dt;
+    items = items.filter(it => it.y < H + 30);
+    // collisions: catch zone = softy's body
+    for (const it of items) {
+      if (it.dead) continue;
+      const dx = Math.abs(it.x - softy.x), dy = it.y - softy.y;
+      if (dy > -6 && dy < 52 && dx < 42) {
+        it.dead = true;
+        if (it.type === "spider") {
+          hearts--; softy.shake = 0.55;
+          heartsEl.textContent = "❤️".repeat(Math.max(hearts, 0)) || "💔";
+          say(Math.random() < 0.6 ? "spider" : "hurt");
+          if (hearts <= 0) { draw(ts); endGame(); return; }
+        } else {
+          score += it.pts; scoreEl.textContent = score;
+          if (it.type === "honey") say("honey"); else if (Math.random() < 0.4) say("snack");
+          if (score >= 100 && !saidWin100) { saidWin100 = true; say("win100"); }
+        }
+      }
+    }
+    items = items.filter(it => !it.dead);
+  }
+  draw(ts);
+  if (running) requestAnimationFrame(loop);
+}
+function draw(ts) {
+  ctx.clearRect(0, 0, W, H);
+  // floor
+  ctx.fillStyle = "rgba(160,105,50,.25)";
+  ctx.fillRect(0, H - 26, W, 26);
+  ctx.strokeStyle = "rgba(120,75,30,.35)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, H - 26); ctx.lineTo(W, H - 26); ctx.stroke();
+  for (const it of items) it.draw(it.x, it.y, ts);
+  drawSofty(softy.x, softy.y, softy.shake > 0);
+  if (paused && running) banner("PAUSED", "Softy is holding very still. Dramatically.");
+  if (over) banner("GAME OVER", "Final score: " + score + " — tap Start to redeem him.");
+  if (!running && !over) banner("SOFTY: SNACK DASH", "Catch snacks. Dodge spiders. Protect the ego.");
+}
+function banner(title, sub) {
+  ctx.fillStyle = "rgba(50,30,10,.55)"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#fff6e3"; ctx.textAlign = "center";
+  ctx.font = "bold 34px 'Avenir Next', sans-serif"; ctx.fillText(title, W / 2, H / 2 - 12);
+  ctx.font = "16px 'Avenir Next', sans-serif"; ctx.fillText(sub, W / 2, H / 2 + 22);
+}
+
+// ---------- Controls ----------
+const keys = {};
+addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === " " && !running) start();
+  if (e.key.toLowerCase() === "p") togglePause();
+});
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+setInterval(() => {
+  if (!running || paused) return;
+  if (keys["arrowleft"] || keys["a"]) softy.targetX -= 14;
+  if (keys["arrowright"] || keys["d"]) softy.targetX += 14;
+}, 16);
+function pointerX(e) {
+  const r = canvas.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX);
+  return (cx - r.left) * (W / r.width);
+}
+canvas.addEventListener("pointerdown", e => { softy.targetX = pointerX(e); if (!running && !over) start(); });
+canvas.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") softy.targetX = pointerX(e); });
+
+function start() {
+  reset(); running = true; paused = false; lastTs = performance.now();
+  document.getElementById("startBtn").textContent = "↻ Restart";
+  say("start");
+  requestAnimationFrame(loop);
+}
+function togglePause() { if (running) { paused = !paused; draw(performance.now()); } }
+document.getElementById("startBtn").addEventListener("click", start);
+document.getElementById("pauseBtn").addEventListener("click", togglePause);
+
+draw(0);
+</script>
+</body>
+</html>
